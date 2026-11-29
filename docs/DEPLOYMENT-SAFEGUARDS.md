@@ -70,4 +70,9 @@ requires the new content's SHA-256 to be listed in the root-owned
 root, and not group- or world-writable. Unchanged configurations deploy without approval.
 
 To approve a reviewed change, run as root on the host:
-`printf '%s  %s\n' "$(sha256sum <file> | cut -d' ' -f1)" <name> >> /etc/codaris/approved-nginx-configs.sha256`
+
+```bash
+f=/path/to/reviewed/codaris.conf; n=codaris.conf
+printf '%s  %s\n' "$(sha256sum "$f" | cut -d' ' -f1)" "$n" \
+  >> /etc/codaris/approved-nginx-configs.sha256
+```
