@@ -60,3 +60,19 @@ The release rollback does not restore PostgreSQL data or reverse a schema migrat
 The host runs other applications and shares one Nginx process. The deployment helper only changes CODARIS files and reloads Nginx after validation, but a server-wide hardware, network, OS, Nginx, or database failure is outside the GitHub release rollback. Avoid changing shared firewall rules, services, or Nginx configuration outside the CODARIS files without checking effects on the other hosted applications.
 
 Old site/API releases and root-owned Nginx backups are retained for explicit rollback and cleanup. Do not delete the current or previous release or its backup while investigating an incident.
+
+## Approved Nginx configuration changes
+
+`codaris-deploy-release` runs as root and reloads Nginx, so a deployment package must not change Nginx
+configuration on its own authority. When a package's `nginx/*.conf` differs from what is installed, the helper
+requires the new content's SHA-256 to be listed in the root-owned
+`/etc/codaris/approved-nginx-configs.sha256` as `<sha256>  <name>`. The file must be a regular file, owned by
+root, and not group- or world-writable. Unchanged configurations deploy without approval.
+
+To approve a reviewed change, run as root on the host:
+
+```bash
+f=/path/to/reviewed/codaris.conf; n=codaris.conf
+printf '%s  %s\n' "$(sha256sum "$f" | cut -d' ' -f1)" "$n" \
+  >> /etc/codaris/approved-nginx-configs.sha256
+```

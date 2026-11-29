@@ -9,6 +9,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -28,6 +29,10 @@ API_RELEASES = API_BASE / 'releases'
 API_STAGING = API_BASE / '.deploy-staging'
 API_CURRENT = API_BASE / 'current'
 API_PREVIOUS = API_BASE / 'previous'
+# Root-owned allowlist of reviewed Nginx configs. A package may change an installed config only if the new
+# content's SHA-256 is listed here as "<sha256>  <name>" (RBX Phase 4: deploy must not become root via Nginx).
+APPROVED_CONFIGS = Path('/etc/codaris/approved-nginx-configs.sha256')
+
 CONFIGS = {
     'codaris.conf': Path('/etc/nginx/sites-available/codaris.conf'),
     'member-routes.conf': Path('/etc/nginx/snippets/codaris-member-routes.conf'),
@@ -280,6 +285,18 @@ def snapshot_configs(backup: Path) -> dict[str, bool]:
     return state
 
 
+def require_approved_config(name: str, data: bytes) -> None:
+    digest = hashlib.sha256(data).hexdigest()
+    try:
+        info = APPROVED_CONFIGS.lstat()
+    except FileNotFoundError:
+        fail(f'Nginx config {name} changed ({digest}); approve it in {APPROVED_CONFIGS} before deploying')
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        fail(f'{APPROVED_CONFIGS} must be a root-owned regular file that is not group- or world-writable')
+    if f'{digest}  {name}' not in APPROVED_CONFIGS.read_text(encoding='ascii').splitlines():
+        fail(f'Nginx config {name} changed ({digest}) and is not approved in {APPROVED_CONFIGS}')
+
+
 def install_configs(package: Path, backup: Path, state: dict[str, bool]) -> bool:
     changed = False
     for name, destination in CONFIGS.items():
@@ -289,6 +306,7 @@ def install_configs(package: Path, backup: Path, state: dict[str, bool]) -> bool
         data = source.read_bytes()
         if destination.exists() and destination.read_bytes() == data:
             continue
+        require_approved_config(name, data)
         changed = True
         temporary = destination.with_name('.' + destination.name + '.codaris-new')
         try:
